@@ -12,6 +12,7 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 enum class SvTheme(val title: String, val color: Int) {
     ORANGE("Оранжевый", 0xFFFF6D00.toInt()),
@@ -52,34 +53,37 @@ class SuperVisualsClient : ClientModInitializer {
                 hudW = 36 + mc.font.width(stats) + 12
                 if (hudX < 0) hudX = (g.guiWidth() - hudW) / 2
 
-                pill(g, hudX, hudY, hudW, 20, 0xE60B0B0F.toInt())
-                pillBorder(g, hudX, hudY, hudW, 20, (c and 0x00FFFFFF) or 0x55000000)
+                pill(g, hudX, hudY, hudW, 20, 0xEC09090D.toInt())
+                pillBorder(g, hudX, hudY, hudW, 20, (c and 0x00FFFFFF) or 0x66000000)
                 pill(g, hudX + 4, hudY + 3, 24, 14, c)
-                g.drawCenteredString(mc.font, "SW", hudX + 16, hudY + 6, 0xFF0B0B0F.toInt())
-                g.drawString(mc.font, stats, hudX + 34, hudY + 6, 0xFFF2F2F7.toInt(), false)
+                g.drawCenteredString(mc.font, "SW", hudX + 16, hudY + 6, 0xFF09090D.toInt())
+                g.drawString(mc.font, stats, hudX + 34, hudY + 6, 0xFFF4F4F8.toInt(), false)
             }
 
             if (nearOn) {
                 val conn = mc.connection
                 val near = lvl.players().filter {
-                    it != p && !it.isSpectator && it.uuid.version() == 4 && conn?.getPlayerInfo(it.uuid) != null
+                    val name = it.name.string
+                    it != p && !it.isSpectator && it.uuid.version() == 4 &&
+                        name.isNotBlank() && !name.startsWith("CIT-") &&
+                        conn?.getPlayerInfo(it.uuid) != null
                 }.map { it.name.string to p.distanceTo(it).roundToInt() }.sortedBy { it.second }.take(6)
 
                 val list = near.ifEmpty { if (mc.screen is CompactMenuScreen) listOf("Player" to 12) else emptyList() }
                 if (list.isNotEmpty()) {
                     nearH = 20 + list.size * 12
-                    pill(g, nearX, nearY, 132, nearH, 0xE00B0B0F.toInt())
-                    pillBorder(g, nearX, nearY, 132, nearH, 0x33FFFFFF)
-                    g.fill(nearX + 8, nearY + 16, nearX + 124, nearY + 17, (c and 0x00FFFFFF) or 0x66000000)
+                    pill(g, nearX, nearY, 134, nearH, 0xE209090D.toInt())
+                    pillBorder(g, nearX, nearY, 134, nearH, 0x33FFFFFF)
+                    g.fill(nearX + 8, nearY + 16, nearX + 126, nearY + 17, (c and 0x00FFFFFF) or 0x66000000)
                     g.drawString(mc.font, "Near", nearX + 8, nearY + 5, c, false)
-                    g.drawString(mc.font, "${near.size}", nearX + 116, nearY + 5, 0xFF8E8E98.toInt(), false)
+                    g.drawString(mc.font, "${near.size}", nearX + 118, nearY + 5, 0xFF8E8E98.toInt(), false)
 
                     var ny = nearY + 20
                     for ((name, d) in list) {
                         val col = if (d <= 15) 0xFFFF5252.toInt() else 0xFFEAEAF0.toInt()
                         g.drawString(mc.font, name, nearX + 8, ny, col, false)
                         val ds = "${d}m"
-                        g.drawString(mc.font, ds, nearX + 124 - mc.font.width(ds), ny, 0xFF9A9AA6.toInt(), false)
+                        g.drawString(mc.font, ds, nearX + 126 - mc.font.width(ds), ny, 0xFF9A9AA6.toInt(), false)
                         ny += 12
                     }
                 }
@@ -92,7 +96,7 @@ fun pill(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, col: Int) {
     val r = (h / 2).coerceAtMost(w / 2)
     for (dy in 0 until h) {
         val cy = if (dy < r) r - dy - 0.5 else if (dy >= h - r) dy - (h - r) + 0.5 else 0.0
-        val inset = if (cy > 0) (r - kotlin.math.sqrt((r * r - cy * cy).coerceAtLeast(0.0))).roundToInt() else 0
+        val inset = if (cy > 0) (r - sqrt((r * r - cy * cy).coerceAtLeast(0.0))).roundToInt() else 0
         g.fill(x + inset, y + dy, x + w - inset, y + dy + 1, col)
     }
 }
@@ -101,7 +105,7 @@ fun pillBorder(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, col: Int) {
     val r = (h / 2).coerceAtMost(w / 2)
     for (dy in 0 until h) {
         val cy = if (dy < r) r - dy - 0.5 else if (dy >= h - r) dy - (h - r) + 0.5 else 0.0
-        val inset = if (cy > 0) (r - kotlin.math.sqrt((r * r - cy * cy).coerceAtLeast(0.0))).roundToInt() else 0
+        val inset = if (cy > 0) (r - sqrt((r * r - cy * cy).coerceAtLeast(0.0))).roundToInt() else 0
         if (dy == 0 || dy == h - 1) {
             g.fill(x + inset, y + dy, x + w - inset, y + dy + 1, col)
         } else {
@@ -148,7 +152,7 @@ class CompactMenuScreen : Screen(Component.literal("SuperVisuals")) {
             if (SuperVisualsClient.hudOn && mx in SuperVisualsClient.hudX.toDouble()..(SuperVisualsClient.hudX + SuperVisualsClient.hudW).toDouble() && my in SuperVisualsClient.hudY.toDouble()..(SuperVisualsClient.hudY + 20.0)) {
                 drag = 1; offX = mx.toInt() - SuperVisualsClient.hudX; offY = my.toInt() - SuperVisualsClient.hudY; return true
             }
-            if (SuperVisualsClient.nearOn && mx in SuperVisualsClient.nearX.toDouble()..(SuperVisualsClient.nearX + 132.0) && my in SuperVisualsClient.nearY.toDouble()..(SuperVisualsClient.nearY + SuperVisualsClient.nearH).toDouble()) {
+            if (SuperVisualsClient.nearOn && mx in SuperVisualsClient.nearX.toDouble()..(SuperVisualsClient.nearX + 134.0) && my in SuperVisualsClient.nearY.toDouble()..(SuperVisualsClient.nearY + SuperVisualsClient.nearH).toDouble()) {
                 drag = 2; offX = mx.toInt() - SuperVisualsClient.nearX; offY = my.toInt() - SuperVisualsClient.nearY; return true
             }
 
