@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.minecraft.client.*
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
 import kotlin.math.roundToInt
@@ -27,7 +28,6 @@ class SuperVisualsClient : ClientModInitializer {
         var fogOn = false
         var fpsOn = false
 
-        // Позиции на экране (меняются перетаскиванием мышкой в меню)
         var hudX = 8; var hudY = 8
         var nearX = 8; var nearY = 32
     }
@@ -46,10 +46,8 @@ class SuperVisualsClient : ClientModInitializer {
             if (mc.options.hideGui) return@HudRenderCallback
             val c = theme.color
 
-            // Туман
             if (fogOn) g.fill(0, 0, g.guiWidth(), g.guiHeight(), theme.fog)
 
-            // HUD (Ватермарка + FPS)
             if (hudOn) {
                 val txt = "SuperVisuals | ${mc.fps} FPS"
                 val w = mc.font.width(txt) + 14
@@ -58,7 +56,6 @@ class SuperVisualsClient : ClientModInitializer {
                 g.drawString(mc.font, txt, hudX + 7, hudY + 5, -1, true)
             }
 
-            // Better Near
             if (nearOn) {
                 val near = lvl.players().filter { it != p && !it.isSpectator }.map { it.name.string to p.distanceTo(it).roundToInt() }.sortedBy { it.second }.take(6)
                 val list = near.ifEmpty { if (mc.screen is CompactMenuScreen) listOf("Player" to 12) else emptyList() }
@@ -84,7 +81,6 @@ class CompactMenuScreen : Screen(Component.literal("SuperVisuals")) {
     override fun render(g: GuiGraphics, mx: Int, my: Int, pt: Float) {
         val l = width / 2 - w / 2; val t = height / 2 - h / 2; val c = SuperVisualsClient.theme.color
 
-        // Красивое тёмное окно с верхней акцентной полоской
         g.fill(l, t, l + w, t + h, 0xF0111115.toInt())
         g.fill(l, t, l + w, t + 2, c)
         g.drawCenteredString(font, "SuperVisuals", width / 2, t + 10, c)
@@ -94,12 +90,11 @@ class CompactMenuScreen : Screen(Component.literal("SuperVisuals")) {
         drawCard(g, l + 12, t + 84, w - 24, "Туман", SuperVisualsClient.fogOn, c)
         drawCard(g, l + 12, t + 112, w - 24, "FPS Boost", SuperVisualsClient.fpsOn, c)
 
-        // Кнопка смены цвета
         g.fill(l + 12, t + 140, l + w - 12, t + 162, 0xFF1A1A22.toInt())
         g.fill(l + 18, t + 146, l + 28, t + 156, c)
         g.drawString(font, "Цвет: ${SuperVisualsClient.theme.title}", l + 34, t + 147, -1, true)
 
-        g.drawCenteredString(font, "§7Двигай HUD и Near мышкой", width / 2, t + h - 13)
+        g.drawCenteredString(font, "§7Двигай HUD и Near мышкой", width / 2, t + h - 13, -1)
         super.render(g, mx, my, pt)
     }
 
@@ -111,9 +106,9 @@ class CompactMenuScreen : Screen(Component.literal("SuperVisuals")) {
         g.fill(if (on) sx + 11 else sx + 2, sy + 2, if (on) sx + 18 else sx + 9, sy + 8, -1)
     }
 
-    override fun mouseClicked(mx: Double, my: Double, btn: Int): Boolean {
-        if (btn == 0) {
-            // Захват HUD или Near для перетаскивания
+    override fun mouseClicked(event: MouseButtonEvent, isDoubleClick: Boolean): Boolean {
+        if (event.button() == 0) {
+            val mx = event.x(); val my = event.y()
             if (SuperVisualsClient.hudOn && mx in SuperVisualsClient.hudX.toDouble()..(SuperVisualsClient.hudX + 125.0) && my in SuperVisualsClient.hudY.toDouble()..(SuperVisualsClient.hudY + 18.0)) {
                 drag = 1; offX = mx.toInt() - SuperVisualsClient.hudX; offY = my.toInt() - SuperVisualsClient.hudY; return true
             }
@@ -140,16 +135,19 @@ class CompactMenuScreen : Screen(Component.literal("SuperVisuals")) {
                 }
             }
         }
-        return super.mouseClicked(mx, my, btn)
+        return super.mouseClicked(event, isDoubleClick)
     }
 
-    override fun mouseDragged(mx: Double, my: Double, btn: Int, dx: Double, dy: Double): Boolean {
-        if (drag == 1) { SuperVisualsClient.hudX = mx.toInt() - offX; SuperVisualsClient.hudY = my.toInt() - offY; return true }
-        if (drag == 2) { SuperVisualsClient.nearX = mx.toInt() - offX; SuperVisualsClient.nearY = my.toInt() - offY; return true }
-        return super.mouseDragged(mx, my, btn, dx, dy)
+    override fun mouseDragged(event: MouseButtonEvent, dx: Double, dy: Double): Boolean {
+        if (drag == 1) { SuperVisualsClient.hudX = event.x().toInt() - offX; SuperVisualsClient.hudY = event.y().toInt() - offY; return true }
+        if (drag == 2) { SuperVisualsClient.nearX = event.x().toInt() - offX; SuperVisualsClient.nearY = event.y().toInt() - offY; return true }
+        return super.mouseDragged(event, dx, dy)
     }
 
-    override fun mouseReleased(mx: Double, my: Double, btn: Int): Boolean { drag = 0; return super.mouseReleased(mx, my, btn) }
+    override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        drag = 0
+        return super.mouseReleased(event)
+    }
+
     override fun isPauseScreen() = false
 }
- 
