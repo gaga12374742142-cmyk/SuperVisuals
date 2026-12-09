@@ -151,3 +151,4 @@ class CompactMenuScreen : Screen(Component.literal("SuperVisuals")) {
 
     override fun isPauseScreen() = false
 }
+ 
