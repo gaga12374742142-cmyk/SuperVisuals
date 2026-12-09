@@ -1,8 +1,8 @@
 {
 	"schemaVersion": 1,
-	"id": "modid",
+	"id": "supervisuals",
 	"version": "${version}",
-	"name": "Example Mod",
+	"name": "SuperVisuals",
 	"description": "This is an example description! Tell everyone what your mod is about!",
 	"authors": [
 		"Me!"
@@ -12,27 +12,40 @@
 		"sources": "https://github.com/FabricMC/fabric-example-mod"
 	},
 	"license": "CC0-1.0",
-	"icon": "assets/modid/icon.png",
+	"icon": "assets/supervisuals/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"com.example.ExampleMod"
+			{
+				"value": "com.supervisuals.SuperVisuals",
+				"adapter": "kotlin"
+			}
 		],
 		"client": [
-			"com.example.client.ExampleModClient"
+			{
+				"value": "com.supervisuals.client.SuperVisualsClient",
+				"adapter": "kotlin"
+			}
+		],
+		"fabric-datagen": [
+			{
+				"value": "com.supervisuals.client.SuperVisualsDataGenerator",
+				"adapter": "kotlin"
+			}
 		]
 	},
 	"mixins": [
-		"modid.mixins.json",
+		"supervisuals.mixins.json",
 		{
-			"config": "modid.client.mixins.json",
+			"config": "supervisuals.client.mixins.json",
 			"environment": "client"
 		}
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
-		"minecraft": "~26.3",
-		"java": ">=25",
-		"fabric-api": "*"
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*",
+		"fabric-language-kotlin": "*"
 	}
 }
