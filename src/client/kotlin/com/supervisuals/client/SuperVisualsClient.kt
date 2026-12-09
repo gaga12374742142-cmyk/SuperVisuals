@@ -177,3 +177,4 @@ class SuperVisualsScreen : Screen(Component.literal("SuperVisuals Menu")) {
 
     override fun isPauseScreen(): Boolean = false
 }
+
