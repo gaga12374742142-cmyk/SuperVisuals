@@ -9,7 +9,6 @@ import net.minecraft.client.CloudStatus
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
-import net.minecraft.client.ParticleStatus
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
@@ -35,7 +34,7 @@ class SuperVisualsClient : ClientModInitializer {
                 "key.supervisuals.menu",
                 InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_RIGHT_SHIFT,
-                "SuperVisuals"
+                KeyMapping.Category.MISC
             )
         )
 
@@ -166,15 +165,12 @@ class SuperVisualsScreen : Screen(Component.literal("SuperVisuals Menu")) {
         if (enable) {
             options.cloudStatus().set(CloudStatus.OFF)
             options.entityShadows().set(false)
-            options.particles().set(ParticleStatus.MINIMAL)
         } else {
             options.cloudStatus().set(CloudStatus.FANCY)
             options.entityShadows().set(true)
-            options.particles().set(ParticleStatus.ALL)
         }
         options.save()
     }
 
     override fun isPauseScreen(): Boolean = false
 }
-
