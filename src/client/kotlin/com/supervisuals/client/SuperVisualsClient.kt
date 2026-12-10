@@ -50,27 +50,22 @@ class SuperVisualsClient : ClientModInitializer {
             val mc = Minecraft.getInstance(); val p = mc.player ?: return@HudRenderCallback; val lvl = mc.level ?: return@HudRenderCallback
             if (mc.options.hideGui) return@HudRenderCallback
             val sw = g.guiWidth(); val sh = g.guiHeight()
-            val wave = ((sin(System.currentTimeMillis() / 600.0) + 1.0) / 2.0).toFloat()
-            val acc = lerp(theme.c1, theme.c2, wave)
+            val acc = lerp(theme.c1, theme.c2, ((sin(System.currentTimeMillis() / 600.0) + 1.0) / 2.0).toFloat())
 
             if (hud.on) {
                 val ping = mc.connection?.getPlayerInfo(p.uuid)?.latency ?: 0
                 val txt = "${mc.fps} FPS | ${ping}ms | ${p.blockX} ${p.blockY} ${p.blockZ}"
-                hud.w = 42 + mc.font.width(txt)
-                if (hud.x < 0) hud.x = (sw - hud.w) / 2
-                box(g, hud.x, hud.y, hud.w, 20, acc)
-                grad(g, hud.x + 3, hud.y + 3, 30, 14, theme.c1, theme.c2)
+                hud.w = 42 + mc.font.width(txt); if (hud.x < 0) hud.x = (sw - hud.w) / 2
+                box(g, hud.x, hud.y, hud.w, 20, acc); grad(g, hud.x + 3, hud.y + 3, 30, 14, theme.c1, theme.c2)
                 g.drawCenteredString(mc.font, "SV", hud.x + 18, hud.y + 6, -1)
                 g.drawString(mc.font, txt, hud.x + 38, hud.y + 6, 0xFFEAEAF2.toInt(), false)
             }
-
             if (target.on) {
                 val t = lastTarget ?: if (mc.screen is SvMenu) p else null
                 if (t != null) {
                     if (target.x < 0) { target.x = sw / 2 + 16; target.y = sh / 2 + 10 }
                     val hp = t.health.coerceIn(0f, t.maxHealth); animHp += (hp - animHp) * 0.15f
-                    box(g, target.x, target.y, 140, 38, acc)
-                    grad(g, target.x + 5, target.y + 5, 28, 28, theme.c1, theme.c2)
+                    box(g, target.x, target.y, 140, 38, acc); grad(g, target.x + 5, target.y + 5, 28, 28, theme.c1, theme.c2)
                     g.drawCenteredString(mc.font, t.name.string.take(1).uppercase(), target.x + 19, target.y + 15, -1)
                     g.drawString(mc.font, t.name.string, target.x + 38, target.y + 6, -1, false)
                     g.drawString(mc.font, "§7${p.distanceTo(t).roundToInt()}m  §f${String.format("%.1f", hp)} HP", target.x + 38, target.y + 16, -1, false)
@@ -78,14 +73,12 @@ class SuperVisualsClient : ClientModInitializer {
                     grad(g, target.x + 38, target.y + 27, (96 * (animHp / t.maxHealth)).toInt().coerceAtLeast(4), 6, theme.c1, theme.c2)
                 }
             }
-
             if (near.on) {
                 val list = lvl.players().filter { it != p && !it.isSpectator && isReal(mc, it) }
                     .map { it.name.string to p.distanceTo(it).roundToInt() }.sortedBy { it.second }.take(6)
                     .ifEmpty { if (mc.screen is SvMenu) listOf("Player" to 10) else emptyList() }
                 if (list.isNotEmpty()) {
-                    near.h = 20 + list.size * 11
-                    box(g, near.x, near.y, 130, near.h, acc)
+                    near.h = 20 + list.size * 11; box(g, near.x, near.y, 130, near.h, acc)
                     g.drawString(mc.font, "Near (${list.size})", near.x + 6, near.y + 5, acc, false)
                     list.forEachIndexed { i, (n, d) ->
                         val ny = near.y + 19 + i * 11
@@ -94,7 +87,6 @@ class SuperVisualsClient : ClientModInitializer {
                     }
                 }
             }
-
             if (keys.on) {
                 val o = mc.options
                 listOf(Triple(23, 0, "W" to o.keyUp.isDown), Triple(0, 19, "A" to o.keyLeft.isDown),
@@ -103,12 +95,10 @@ class SuperVisualsClient : ClientModInitializer {
                 }
                 keyBox(g, mc, keys.x, keys.y + 38, 67, 15, "SPACE", o.keyJump.isDown, acc)
             }
-
             if (pots.on) {
                 val effs = p.activeEffects.toList()
                 if (effs.isNotEmpty() || mc.screen is SvMenu) {
-                    pots.h = 20 + max(1, effs.size) * 11
-                    box(g, pots.x, pots.y, 130, pots.h, acc)
+                    pots.h = 20 + max(1, effs.size) * 11; box(g, pots.x, pots.y, 130, pots.h, acc)
                     g.drawString(mc.font, "Potions", pots.x + 6, pots.y + 5, acc, false)
                     if (effs.isEmpty()) g.drawString(mc.font, "Strength II  01:30", pots.x + 6, pots.y + 19, -1, false)
                     else effs.forEachIndexed { i, e ->
@@ -119,12 +109,10 @@ class SuperVisualsClient : ClientModInitializer {
                     }
                 }
             }
-
             if (armorOn) listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET).forEachIndexed { i, sl ->
                 val st = p.getItemBySlot(sl)
                 if (!st.isEmpty) { g.renderItem(st, sw / 2 + 12 + i * 18, sh - 55); g.renderItemDecorations(mc.font, st, sw / 2 + 12 + i * 18, sh - 55) }
             }
-
             if (crossOn) {
                 val cx = sw / 2; val cy = sh / 2
                 g.fill(cx - 5, cy, cx - 2, cy + 1, acc); g.fill(cx + 3, cy, cx + 6, cy + 1, acc)
@@ -134,7 +122,20 @@ class SuperVisualsClient : ClientModInitializer {
     }
 }
 
-private fun isReal(mc: Minecraft, p: Player) = p.uuid.version() == 4 && p.name.string.isNotBlank() && !p.name.string.startsWith("CIT-") && mc.connection?.getPlayerInfo(p.uuid) != null
+private fun isReal(mc: Minecraft, p: Player): Boolean {
+    val n = p.name.string
+    return n.isNotBlank() && !n.startsWith("CIT-") && !n.contains(" ") && mc.connection?.getPlayerInfo(p.uuid) != null
+}
+private fun boostFps(on: Boolean) {
+    val o = Minecraft.getInstance().options
+    o.cloudStatus().set(if (on) CloudStatus.OFF else CloudStatus.FANCY)
+    o.entityShadows().set(!on)
+    o.biomeBlendRadius().set(if (on) 0 else 2)
+    o.simulationDistance().set(if (on) 5 else 12)
+    o.renderDistance().set(if (on) 8 else 12)
+    o.bobView().set(!on)
+    o.save()
+}
 private fun box(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, acc: Int) {
     g.fill(x - 1, y - 1, x + w + 1, y + h + 1, (acc and 0x00FFFFFF) or 0x44000000)
     g.fill(x, y, x + w, y + h, 0xE60B0B10.toInt())
@@ -163,9 +164,9 @@ class SvMenu : Screen(Component.literal("SV")) {
             "Potions" to SuperVisualsClient.pots.on, "Armor HUD" to SuperVisualsClient.armorOn,
             "Crosshair" to SuperVisualsClient.crossOn, "FPS Boost" to SuperVisualsClient.fpsOn)
         items.forEachIndexed { i, (name, on) ->
-            val bx = l + 10 + (i % 2) * 122; val by = t + 26 + (i / 2) * 24
-            g.fill(bx, by, bx + 118, by + 20, 0xFF15151E.toInt())
-            g.drawString(font, name, bx + 6, by + 6, if (on) -1 else 0xFF777788.toInt(), false)
+val bx = l + 10 + (i % 2) * 122; val by = t + 26 + (i / 2) * 24
+g.fill(bx, by, bx + 118, by + 20, 0xFF15151E.toInt())
+g.drawString(font, name, bx + 6, by + 6, if (on) -1 else 0xFF777788.toInt(), false)
 g.fill(bx + 104, by + 6, bx + 112, by + 14, if (on) th.c1 else 0xFF2B2B38.toInt())
 }
 g.fill(l + 10, t + 126, l + w - 10, t + 146, 0xFF15151E.toInt())
@@ -190,12 +191,7 @@ if (mx in bx..(bx + 118) && my in by..(by + 20)) when (i) {
 4 -> SuperVisualsClient.pots.on = !SuperVisualsClient.pots.on
 5 -> SuperVisualsClient.armorOn = !SuperVisualsClient.armorOn
 6 -> SuperVisualsClient.crossOn = !SuperVisualsClient.crossOn
-7 -> {
-SuperVisualsClient.fpsOn = !SuperVisualsClient.fpsOn
-val o = Minecraft.getInstance().options
-o.cloudStatus().set(if (SuperVisualsClient.fpsOn) CloudStatus.OFF else CloudStatus.FANCY)
-o.entityShadows().set(!SuperVisualsClient.fpsOn); o.save()
-}
+7 -> { SuperVisualsClient.fpsOn = !SuperVisualsClient.fpsOn; boostFps(SuperVisualsClient.fpsOn) }
 }
 }
 if (mx in (l + 10)..(l + 250) && my in (t + 126)..(t + 146)) {
