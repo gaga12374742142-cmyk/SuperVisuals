@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ParticleStatus
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.player.Player
 import org.lwjgl.glfw.GLFW
@@ -22,168 +23,284 @@ enum class SvTheme(val title: String, val c1: Int, val c2: Int) {
     TOXIC("Toxic", 0xFF00E676.toInt(), 0xFF1DE9B6.toInt())
 }
 
-class Widget(val name: String, var x: Int, var y: Int, var w: Int = 100, var h: Int = 20, var on: Boolean = true)
+class Widget(val name: String, var x: Float, var y: Float, var w: Float = 100f, var h: Float = 20f, var on: Boolean = true) {
+    var tx = x; var ty = y; var anim = if (on) 1f else 0f
+}
 
 class SuperVisualsClient : ClientModInitializer {
     companion object {
         var theme = SvTheme.PULSE
-        val hud = Widget("Watermark", -1, 10, 180, 20)
-        val target = Widget("TargetHUD", -1, -1, 140, 38)
-        val near = Widget("Better Near", 10, 40, 130, 36)
-        val keys = Widget("Keystrokes", 10, 130, 68, 56)
-        val pots = Widget("Potions", 10, 195, 130, 30)
+        val hud = Widget("Watermark", -1f, 8f, 110f, 16f)
+        val target = Widget("TargetHUD", -1f, -1f, 134f, 36f)
+        val near = Widget("Better Near", 10f, 34f, 124f, 34f)
+        val keys = Widget("Keystrokes", 10f, 120f, 64f, 52f)
+        val pots = Widget("Potions", 10f, 182f, 124f, 28f)
         var armorOn = true; var crossOn = true; var fpsOn = false
         val widgets = listOf(hud, target, near, keys, pots)
-        var lastTarget: Player? = null; var timer = 0; var animHp = 20f
+
+        var lastTarget: Player? = null; var timer = 0; var animHp = 20f; var targetAlpha = 0f
+        var nearAnimH = 20f; var potsAnimH = 20f
+        val keyAnims = FloatArray(5)
+        var cachedNear: List<Pair<String, Int>> = emptyList()
+        var cachedMini = "0 FPS • 0ms"
+        var tick = 0; var savedDist = 8; var lastNs = System.nanoTime()
     }
 
     override fun onInitializeClient() {
         val key = KeyBindingHelper.registerKeyBinding(KeyMapping("key.sv.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyMapping.Category.MISC))
         ClientTickEvents.END_CLIENT_TICK.register(ClientTickEvents.EndTick { mc ->
             while (key.consumeClick()) if (mc.screen == null) mc.setScreen(SvMenu())
+            val p = mc.player ?: return@EndTick; val lvl = mc.level ?: return@EndTick
             val hit = mc.crosshairPickEntity
-            if (hit is Player && !hit.isSpectator && isReal(mc, hit)) { lastTarget = hit; timer = 80 }
+            if (hit is Player && hit != p && !hit.isSpectator && isReal(mc, hit)) { lastTarget = hit; timer = 70 }
             else if (timer > 0) timer-- else lastTarget = null
+
+            if (++tick % 5 == 0) {
+                val ping = mc.connection?.getPlayerInfo(p.uuid)?.latency ?: 0
+                cachedMini = "${mc.fps} FPS • ${ping}ms"
+                cachedNear = lvl.players().asSequence().filter { it != p && !it.isSpectator && isReal(mc, it) }
+                    .map { it.name.string to p.distanceTo(it).roundToInt() }.sortedBy { it.second }.take(6).toList()
+            }
         })
 
         HudRenderCallback.EVENT.register(HudRenderCallback { g, _ ->
-            val mc = Minecraft.getInstance(); val p = mc.player ?: return@HudRenderCallback; val lvl = mc.level ?: return@HudRenderCallback
+            val mc = Minecraft.getInstance(); val p = mc.player ?: return@HudRenderCallback
             if (mc.options.hideGui) return@HudRenderCallback
+            val now = System.nanoTime()
+            val dt = ((now - lastNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
+            lastNs = now
+            val sp = 1f - exp(-14f * dt)
+
             val sw = g.guiWidth(); val sh = g.guiHeight()
-            val acc = lerp(theme.c1, theme.c2, ((sin(System.currentTimeMillis() / 600.0) + 1.0) / 2.0).toFloat())
+            val wave = ((sin(System.currentTimeMillis() / 550.0) + 1.0) / 2.0).toFloat()
+            val acc = lerp(theme.c1, theme.c2, wave)
 
-            if (hud.on) {
-                val ping = mc.connection?.getPlayerInfo(p.uuid)?.latency ?: 0
-                val txt = "${mc.fps} FPS | ${ping}ms | ${p.blockX} ${p.blockY} ${p.blockZ}"
-                hud.w = 42 + mc.font.width(txt); if (hud.x < 0) hud.x = (sw - hud.w) / 2
-                box(g, hud.x, hud.y, hud.w, 20, acc); grad(g, hud.x + 3, hud.y + 3, 30, 14, theme.c1, theme.c2)
-                g.drawCenteredString(mc.font, "SV", hud.x + 18, hud.y + 6, -1)
-                g.drawString(mc.font, txt, hud.x + 38, hud.y + 6, 0xFFEAEAF2.toInt(), false)
+            widgets.forEach {
+                it.x += (it.tx - it.x) * sp; it.y += (it.ty - it.y) * sp
+                it.anim += ((if (it.on) 1f else 0f) - it.anim) * sp
             }
-            if (target.on) {
-                val t = lastTarget ?: if (mc.screen is SvMenu) p else null
-                if (t != null) {
-                    if (target.x < 0) { target.x = sw / 2 + 16; target.y = sh / 2 + 10 }
-                    val hp = t.health.coerceIn(0f, t.maxHealth); animHp += (hp - animHp) * 0.15f
-                    box(g, target.x, target.y, 140, 38, acc); grad(g, target.x + 5, target.y + 5, 28, 28, theme.c1, theme.c2)
-                    g.drawCenteredString(mc.font, t.name.string.take(1).uppercase(), target.x + 19, target.y + 15, -1)
-                    g.drawString(mc.font, t.name.string, target.x + 38, target.y + 6, -1, false)
-                    g.drawString(mc.font, "§7${p.distanceTo(t).roundToInt()}m  §f${String.format("%.1f", hp)} HP", target.x + 38, target.y + 16, -1, false)
-                    g.fill(target.x + 38, target.y + 27, target.x + 134, target.y + 33, 0xFF1C1C26.toInt())
-                    grad(g, target.x + 38, target.y + 27, (96 * (animHp / t.maxHealth)).toInt().coerceAtLeast(4), 6, theme.c1, theme.c2)
-                }
+
+            // 1. МАЛЕНЬКАЯ ГЛАДКАЯ КАПСУЛА SV
+            if (hud.anim > 0.02f) {
+                val tw = mc.font.width(cachedMini)
+                hud.w = 28f + tw
+                if (hud.tx < 0f) { hud.tx = (sw - hud.w) / 2f; hud.x = hud.tx }
+                val hx = hud.x.roundToInt(); val hy = (hud.y - (1f - hud.anim) * 10f).roundToInt(); val hw = hud.w.roundToInt()
+                pillGlow(g, hx, hy, hw, 16, withAlpha(acc, (0x38 * hud.anim).toInt()))
+                pill(g, hx, hy, hw, 16, withAlpha(0x0B0B10, (0xE8 * hud.anim).toInt()))
+                pillGrad(g, hx + 2, hy + 2, 18, 12, withAlpha(theme.c1, (255 * hud.anim).toInt()), withAlpha(theme.c2, (255 * hud.anim).toInt()))
+                g.drawCenteredString(mc.font, "SV", hx + 11, hy + 4, withAlpha(0xFFFFFF, (255 * hud.anim).toInt()))
+                g.drawString(mc.font, cachedMini, hx + 24, hy + 4, withAlpha(0xEAEAF2, (255 * hud.anim).toInt()), false)
             }
-            if (near.on) {
-                val list = lvl.players().filter { it != p && !it.isSpectator && isReal(mc, it) }
-                    .map { it.name.string to p.distanceTo(it).roundToInt() }.sortedBy { it.second }.take(6)
-                    .ifEmpty { if (mc.screen is SvMenu) listOf("Player" to 10) else emptyList() }
+
+            // 2. ПЛАВНЫЙ TARGET HUD
+            val activeT = if (target.on) (lastTarget ?: if (mc.screen is SvMenu) p else null) else null
+            targetAlpha += ((if (activeT != null) 1f else 0f) - targetAlpha) * sp
+            if (targetAlpha > 0.02f) {
+                if (target.tx < 0f) { target.tx = sw / 2f + 16f; target.ty = sh / 2f + 10f; target.x = target.tx; target.y = target.ty }
+                val t = activeT ?: lastTarget ?: p
+                val hp = t.health.coerceIn(0f, t.maxHealth)
+                animHp += (hp - animHp) * sp
+                val tx = (target.x + (1f - targetAlpha) * 8f).roundToInt(); val ty = target.y.roundToInt()
+                val a255 = (255 * targetAlpha).toInt()
+                roundGlow(g, tx, ty, 134, 36, 8, withAlpha(acc, (0x35 * targetAlpha).toInt()))
+                roundBox(g, tx, ty, 134, 36, 8, withAlpha(0x0B0B10, (0xE8 * targetAlpha).toInt()))
+                roundGrad(g, tx + 5, ty + 5, 26, 26, 6, withAlpha(theme.c1, a255), withAlpha(theme.c2, a255))
+                g.drawCenteredString(mc.font, t.name.string.take(1).uppercase(), tx + 18, ty + 14, withAlpha(0xFFFFFF, a255))
+                g.drawString(mc.font, t.name.string, tx + 36, ty + 6, withAlpha(0xFFFFFF, a255), false)
+                g.drawString(mc.font, "${p.distanceTo(t).roundToInt()}m • ${String.format("%.1f", hp)} HP", tx + 36, ty + 16, withAlpha(0xB4B4C4, a255), false)
+                pill(g, tx + 36, ty + 26, 90, 5, withAlpha(0x1C1C26, a255))
+                val bw = (90f * (animHp / t.maxHealth)).roundToInt().coerceIn(5, 90)
+                pillGrad(g, tx + 36, ty + 26, bw, 5, withAlpha(theme.c1, a255), withAlpha(theme.c2, a255))
+            }
+
+            // 3. BETTER NEAR С ПЛАВНОЙ ВЫСОТОЙ
+            if (near.anim > 0.02f) {
+                val list = cachedNear.ifEmpty { if (mc.screen is SvMenu) listOf("Player" to 10) else emptyList() }
                 if (list.isNotEmpty()) {
-                    near.h = 20 + list.size * 11; box(g, near.x, near.y, 130, near.h, acc)
-                    g.drawString(mc.font, "Near (${list.size})", near.x + 6, near.y + 5, acc, false)
+                    val goalH = 19f + list.size * 11f
+                    nearAnimH += (goalH - nearAnimH) * sp
+                    val nx = near.x.roundToInt(); val ny = near.y.roundToInt(); val nh = nearAnimH.roundToInt()
+                    val a255 = (255 * near.anim).toInt()
+                    roundBox(g, nx, ny, 124, nh, 7, withAlpha(0x0B0B10, (0xE4 * near.anim).toInt()))
+                    g.drawString(mc.font, "Near (${cachedNear.size})", nx + 7, ny + 5, withAlpha(acc, a255), false)
                     list.forEachIndexed { i, (n, d) ->
-                        val ny = near.y + 19 + i * 11
-                        g.drawString(mc.font, n, near.x + 6, ny, if (d <= 15) 0xFFFF4D6D.toInt() else -1, false)
-                        val ds = "${d}m"; g.drawString(mc.font, ds, near.x + 124 - mc.font.width(ds), ny, 0xFF9A9AA8.toInt(), false)
+                        val iy = ny + 18 + i * 11
+                        if (iy + 9 <= ny + nh) {
+                            g.drawString(mc.font, n, nx + 7, iy, withAlpha(if (d <= 15) 0xFF4D6D else 0xFFFFFF, a255), false)
+                            val ds = "${d}m"; g.drawString(mc.font, ds, nx + 117 - mc.font.width(ds), iy, withAlpha(0x9A9AA8, a255), false)
+                        }
                     }
                 }
             }
-            if (keys.on) {
-                val o = mc.options
-                listOf(Triple(23, 0, "W" to o.keyUp.isDown), Triple(0, 19, "A" to o.keyLeft.isDown),
-                    Triple(23, 19, "S" to o.keyDown.isDown), Triple(46, 19, "D" to o.keyRight.isDown)).forEach { (dx, dy, kp) ->
-                    keyBox(g, mc, keys.x + dx, keys.y + dy, 21, 17, kp.first, kp.second, acc)
-                }
-                keyBox(g, mc, keys.x, keys.y + 38, 67, 15, "SPACE", o.keyJump.isDown, acc)
-            }
-            if (pots.on) {
-                val effs = p.activeEffects.toList()
-                if (effs.isNotEmpty() || mc.screen is SvMenu) {
-                    pots.h = 20 + max(1, effs.size) * 11; box(g, pots.x, pots.y, 130, pots.h, acc)
-                    g.drawString(mc.font, "Potions", pots.x + 6, pots.y + 5, acc, false)
-                    if (effs.isEmpty()) g.drawString(mc.font, "Strength II  01:30", pots.x + 6, pots.y + 19, -1, false)
-                    else effs.forEachIndexed { i, e ->
-                        val py = pots.y + 19 + i * 11; val s = e.duration / 20
-                        g.drawString(mc.font, "${e.effect.value().displayName.string} ${e.amplifier + 1}", pots.x + 6, py, -1, false)
-                        val ts = String.format("%02d:%02d", s / 60, s % 60)
-                        g.drawString(mc.font, ts, pots.x + 124 - mc.font.width(ts), py, acc, false)
-                    }
-                }
-            }
-            if (armorOn) listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET).forEachIndexed { i, sl ->
-                val st = p.getItemBySlot(sl)
-                if (!st.isEmpty) { g.renderItem(st, sw / 2 + 12 + i * 18, sh - 55); g.renderItemDecorations(mc.font, st, sw / 2 + 12 + i * 18, sh - 55) }
-            }
-            if (crossOn) {
-                val cx = sw / 2; val cy = sh / 2
-                g.fill(cx - 5, cy, cx - 2, cy + 1, acc); g.fill(cx + 3, cy, cx + 6, cy + 1, acc)
-                g.fill(cx, cy - 5, cx + 1, cy - 2, acc); g.fill(cx, cy + 3, cx + 1, cy + 6, acc)
-            }
-        })
-    }
-}
 
+            // 4. KEYSTROKES С ПЛАВНОЙ ПОДСВЕТКОЙ НАЖАТИЙ
+            if (keys.anim > 0.02f) {
+                val o = mc.options
+                val states = booleanArrayOf(o.keyUp.isDown, o.keyLeft.isDown, o.keyDown.isDown, o.keyRight.isDown, o.keyJump.isDown)
+                for (i in 0..4) keyAnims[i] += ((if (states[i]) 1f else 0f) - keyAnims[i]) * (sp * 1.4f).coerceAtMost(1f)
+                val kx = keys.x.roundToInt(); val ky = keys.y.roundToInt()
+                keyPill(g, mc, kx + 22, ky, 20, 16, "W", keyAnims[0], keys.anim, acc)
+                keyPill(g, mc, kx, ky + 18, 20, 16, "A", keyAnims[1], keys.anim, acc)
+                keyPill(g, mc, kx + 22, ky + 18, 20, 16, "S", keyAnims[2], keys.anim, acc)
+                keyPill(g, mc, kx + 44, ky + 18, 20, 16, "D", keyAnims[3], keys.anim, acc)
+                keyPill(g, mc, kx, ky + 36, 64, 14, "SPACE", keyAnims[4], keys.anim, acc)
+            }
+
+            // 5. POTIONS С ПЛАВНОЙ ВЫСОТОЙ
+            if (pots.anim > 0.02f) {
+                val effs = p.activeEffects
+                if (effs.isNotEmpty() || mc.screen is SvMenu) {
+                    val goalH = 19f + max(1, effs.size) * 11f
+                    potsAnimH += (goalH - potsAnimH) * sp
+                    val px = pots.x.roundToInt(); val py = pots.y.roundToInt(); val ph = potsAnimH.roundToInt()
+                    val a255 = (255 * pots.anim).toInt()
+                    roundBox(g, px, py, 124, ph, 7, withAlpha(0x0B0B10, (0xE4 * pots.anim).toInt()))
+                    g.drawString(mc.font, "Potions", px + 7, py + 5, withAlpha(acc, a255), false)
+                    if (effs.isEmpty()) g.drawString(mc.font, "Strength II  01:30", px + 7, py + 18, withAlpha(0xFFFFFF, a255), false)
+                    else {
+                        var i = 0
+                        for (e in effs) {
+                            val iy = py + 18 + i++ * 11
+                            if (iy + 9 <= py + ph) {
+                                val s = e.duration / 20
+g.drawString(mc.font, "${e.effect.value().displayName.string} ${e.amplifier + 1}", px + 7, iy, withAlpha(0xFFFFFF, a255), false)
+val ts = String.format("%02d:%02d", s / 60, s % 60)
+g.drawString(mc.font, ts, px + 117 - mc.font.width(ts), iy, withAlpha(acc, a255), false)
+}
+}
+}
+}
+}
+// 6. ARMOR HUD
+if (armorOn) {
+val slots = arrayOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
+for (i in 0..3) {
+val st = p.getItemBySlot(slots[i])
+if (!st.isEmpty) { g.renderItem(st, sw / 2 + 12 + i * 18, sh - 55); g.renderItemDecorations(mc.font, st, sw / 2 + 12 + i * 18, sh - 55) }
+}
+}
+// 7. PULSE CROSSHAIR
+if (crossOn) {
+val cx = sw / 2; val cy = sh / 2
+g.fill(cx - 5, cy, cx - 2, cy + 1, acc); g.fill(cx + 3, cy, cx + 6, cy + 1, acc)
+g.fill(cx, cy - 5, cx + 1, cy - 2, acc); g.fill(cx, cy + 3, cx + 1, cy + 6, acc)
+}
+})
+}
+}
 private fun isReal(mc: Minecraft, p: Player): Boolean {
-    val n = p.name.string
-    return n.isNotBlank() && !n.startsWith("CIT-") && !n.contains(" ") && mc.connection?.getPlayerInfo(p.uuid) != null
+val n = p.name.string
+return n.isNotBlank() && !n.startsWith("CIT-") && !n.contains(" ") && mc.connection?.getPlayerInfo(p.uuid) != null
 }
 private fun boostFps(on: Boolean) {
-    val o = Minecraft.getInstance().options
-    o.cloudStatus().set(if (on) CloudStatus.OFF else CloudStatus.FANCY)
-    o.entityShadows().set(!on)
-    o.biomeBlendRadius().set(if (on) 0 else 2)
-    o.simulationDistance().set(if (on) 5 else 12)
-    o.renderDistance().set(if (on) 8 else 12)
-    o.bobView().set(!on)
-    o.save()
+val o = Minecraft.getInstance().options
+if (on) SuperVisualsClient.savedDist = o.renderDistance().get()
+o.cloudStatus().set(if (on) CloudStatus.OFF else CloudStatus.FANCY)
+o.entityShadows().set(!on)
+o.biomeBlendRadius().set(if (on) 0 else 2)
+o.particles().set(if (on) ParticleStatus.MINIMAL else ParticleStatus.ALL)
+o.renderDistance().set(if (on) min(6, SuperVisualsClient.savedDist) else SuperVisualsClient.savedDist)
+o.bobView().set(!on)
+o.save()
 }
-private fun box(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, acc: Int) {
-    g.fill(x - 1, y - 1, x + w + 1, y + h + 1, (acc and 0x00FFFFFF) or 0x44000000)
-    g.fill(x, y, x + w, y + h, 0xE60B0B10.toInt())
+private fun withAlpha(col: Int, a: Int) = (col and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
+private fun pill(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, col: Int) = roundBox(g, x, y, w, h, h / 2, col)
+private fun pillGrad(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, c1: Int, c2: Int) = roundGrad(g, x, y, w, h, h / 2, c1, c2)
+private fun pillGlow(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, col: Int) = roundGlow(g, x, y, w, h, h / 2, col)
+private fun roundGlow(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, r: Int, col: Int) = roundBox(g, x - 2, y - 2, w + 4, h + 4, r + 2, col)
+private fun roundBox(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, r: Int, col: Int) {
+if (w <= 0 || h <= 0) return
+val rad = r.coerceAtMost(min(w, h) / 2)
+for (dy in 0 until h) {
+val cy = if (dy < rad) rad - dy - 0.5 else if (dy >= h - rad) dy - (h - rad) + 0.5 else 0.0
+val ins = if (cy > 0) (rad - sqrt((rad * rad - cy * cy).coerceAtLeast(0.0))).roundToInt() else 0
+g.fill(x + ins, y + dy, x + w - ins, y + dy + 1, col)
 }
-private fun grad(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, c1: Int, c2: Int) {
-    for (dx in 0 until w) g.fill(x + dx, y, x + dx + 1, y + h, lerp(c1, c2, dx.toFloat() / w.coerceAtLeast(1)))
 }
-private fun keyBox(g: GuiGraphics, mc: Minecraft, x: Int, y: Int, w: Int, h: Int, t: String, on: Boolean, acc: Int) {
-    g.fill(x, y, x + w, y + h, if (on) acc else 0xDC0B0B10.toInt())
-    g.drawCenteredString(mc.font, t, x + w / 2, y + (h - 8) / 2, if (on) 0xFF09090D.toInt() else -1)
+private fun roundGrad(g: GuiGraphics, x: Int, y: Int, w: Int, h: Int, r: Int, c1: Int, c2: Int) {
+if (w <= 0 || h <= 0) return
+val rad = r.coerceAtMost(min(w, h) / 2)
+for (dy in 0 until h) {
+val cy = if (dy < rad) rad - dy - 0.5 else if (dy >= h - rad) dy - (h - rad) + 0.5 else 0.0
+val ins = if (cy > 0) (rad - sqrt((rad * rad - cy * cy).coerceAtLeast(0.0))).roundToInt() else 0
+val span = w - ins * 2
+if (span > 0) {
+val step = max(1, span / 16)
+var dx = ins
+while (dx < w - ins) {
+val ew = min(dx + step, w - ins)
+g.fill(x + dx, y + dy, x + ew, y + dy + 1, lerp(c1, c2, dx.toFloat() / w.coerceAtLeast(1)))
+dx += step
+}
+}
+}
+}
+private fun keyPill(g: GuiGraphics, mc: Minecraft, x: Int, y: Int, w: Int, h: Int, t: String, pressAnim: Float, visAnim: Float, acc: Int) {
+val bg = lerp(withAlpha(0x0B0B10, (0xE0 * visAnim).toInt()), withAlpha(acc, (255 * visAnim).toInt()), pressAnim)
+val tc = lerp(withAlpha(0xEAEAF2, (255 * visAnim).toInt()), withAlpha(0x09090D, (255 * visAnim).toInt()), pressAnim)
+roundBox(g, x, y, w, h, 4, bg)
+g.drawCenteredString(mc.font, t, x + w / 2, y + (h - 8) / 2, tc)
 }
 private fun lerp(c1: Int, c2: Int, t: Float): Int {
-    val f = t.coerceIn(0f, 1f)
-    fun ch(s: Int) = (((c1 ushr s) and 0xFF) + (((c2 ushr s) and 0xFF) - ((c1 ushr s) and 0xFF)) * f).toInt()
-    return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+val f = t.coerceIn(0f, 1f)
+fun ch(s: Int) = (((c1 ushr s) and 0xFF) + (((c2 ushr s) and 0xFF) - ((c1 ushr s) and 0xFF)) * f).toInt()
+return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 }
-
 class SvMenu : Screen(Component.literal("SV")) {
-    private var drag: Widget? = null; private var ox = 0; private var oy = 0
-    override fun render(g: GuiGraphics, mx: Int, my: Int, pt: Float) {
-        val w = 260; val h = 165; val l = width / 2 - w / 2; val t = height / 2 - h / 2; val th = SuperVisualsClient.theme
-        box(g, l, t, w, h, th.c1); grad(g, l, t, w, 2, th.c1, th.c2)
-        g.drawString(font, "SUPERVISUALS", l + 10, t + 9, th.c1, false)
-        val items = listOf("Watermark" to SuperVisualsClient.hud.on, "TargetHUD" to SuperVisualsClient.target.on,
-            "Better Near" to SuperVisualsClient.near.on, "Keystrokes" to SuperVisualsClient.keys.on,
-            "Potions" to SuperVisualsClient.pots.on, "Armor HUD" to SuperVisualsClient.armorOn,
-            "Crosshair" to SuperVisualsClient.crossOn, "FPS Boost" to SuperVisualsClient.fpsOn)
-        items.forEachIndexed { i, (name, on) ->
-val bx = l + 10 + (i % 2) * 122; val by = t + 26 + (i / 2) * 24
-g.fill(bx, by, bx + 118, by + 20, 0xFF15151E.toInt())
-g.drawString(font, name, bx + 6, by + 6, if (on) -1 else 0xFF777788.toInt(), false)
-g.fill(bx + 104, by + 6, bx + 112, by + 14, if (on) th.c1 else 0xFF2B2B38.toInt())
+private var drag: Widget? = null; private var ox = 0f; private var oy = 0f
+private var openAnim = 0f; private var lastNs = System.nanoTime()
+private val swAnims = FloatArray(8)
+override fun init() {
+val states = getStates()
+for (i in 0..7) swAnims[i] = if (states[i]) 1f else 0f
 }
-g.fill(l + 10, t + 126, l + w - 10, t + 146, 0xFF15151E.toInt())
-g.drawCenteredString(font, "Тема: ${th.title} (клик)", width / 2, t + 132, th.c1)
-g.drawCenteredString(font, "§8Тяни элементы HUD мышкой", width / 2, t + 152, -1)
+private fun getStates() = booleanArrayOf(
+SuperVisualsClient.hud.on, SuperVisualsClient.target.on, SuperVisualsClient.near.on, SuperVisualsClient.keys.on,
+SuperVisualsClient.pots.on, SuperVisualsClient.armorOn, SuperVisualsClient.crossOn, SuperVisualsClient.fpsOn
+)
+override fun render(g: GuiGraphics, mx: Int, my: Int, pt: Float) {
+val now = System.nanoTime()
+val dt = ((now - lastNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
+lastNs = now
+val sp = 1f - exp(-16f * dt)
+openAnim += (1f - openAnim) * sp
+val w = 264; val h = 168
+val l = width / 2 - w / 2
+val t = (height / 2 - h / 2 + (1f - openAnim) * 14f).roundToInt()
+val th = SuperVisualsClient.theme
+val a255 = (255 * openAnim).toInt()
+roundGlow(g, l, t, w, h, 10, withAlpha(th.c1, (0x35 * openAnim).toInt()))
+roundBox(g, l, t, w, h, 10, withAlpha(0x0B0B10, (0xF2 * openAnim).toInt()))
+pillGrad(g, l + 12, t + 4, w - 24, 2, withAlpha(th.c1, a255), withAlpha(th.c2, a255))
+g.drawString(font, "SUPERVISUALS", l + 12, t + 11, withAlpha(th.c1, a255), false)
+val names = arrayOf("Watermark", "TargetHUD", "Better Near", "Keystrokes", "Potions", "Armor HUD", "Crosshair", "FPS Boost")
+val states = getStates()
+for (i in 0..7) {
+swAnims[i] += ((if (states[i]) 1f else 0f) - swAnims[i]) * sp
+val bx = l + 12 + (i % 2) * 122; val by = t + 28 + (i / 2) * 24
+roundBox(g, bx, by, 118, 20, 5, withAlpha(0x15151E, (0xF0 * openAnim).toInt()))
+g.drawString(font, names[i], bx + 7, by + 6, lerp(withAlpha(0x777788, a255), withAlpha(0xFFFFFF, a255), swAnims[i]), false)
+val sx = bx + 94; val sy = by + 6
+pill(g, sx, sy, 18, 8, lerp(withAlpha(0x282834, a255), withAlpha(th.c1, a255), swAnims[i]))
+val knobX = sx + 2 + (8f * swAnims[i]).roundToInt()
+pill(g, knobX, sy + 1, 6, 6, withAlpha(0xFFFFFF, a255))
+}
+pill(g, l + 12, t + 128, w - 24, 20, withAlpha(0x15151E, (0xF0 * openAnim).toInt()))
+g.drawCenteredString(font, "Тема: ${th.title} (клик)", width / 2, t + 134, withAlpha(th.c1, a255))
+g.drawCenteredString(font, "Тяни элементы HUD мышкой", width / 2, t + 153, withAlpha(0x6E6E7E, a255))
 super.render(g, mx, my, pt)
 }
 override fun mouseClicked(e: MouseButtonEvent, dbl: Boolean): Boolean {
 if (e.button() == 0) {
-val mx = e.x().toInt(); val my = e.y().toInt()
+val mx = e.x().toFloat(); val my = e.y().toFloat()
 SuperVisualsClient.widgets.firstOrNull { it.on && mx in it.x..(it.x + it.w) && my in it.y..(it.y + it.h) }?.let {
-drag = it; ox = mx - it.x; oy = my - it.y; return true
+drag = it; ox = mx - it.tx; oy = my - it.ty; return true
 }
-val l = width / 2 - 130; val t = height / 2 - 82
+val l = width / 2 - 132; val t = height / 2 - 84
 for (i in 0..7) {
-val bx = l + 10 + (i % 2) * 122; val by = t + 26 + (i / 2) * 24
-if (mx in bx..(bx + 118) && my in by..(by + 20)) when (i) {
+val bx = l + 12 + (i % 2) * 122; val by = t + 28 + (i / 2) * 24
+if (mx.toInt() in bx..(bx + 118) && my.toInt() in by..(by + 20)) when (i) {
 0 -> SuperVisualsClient.hud.on = !SuperVisualsClient.hud.on
 1 -> SuperVisualsClient.target.on = !SuperVisualsClient.target.on
 2 -> SuperVisualsClient.near.on = !SuperVisualsClient.near.on
@@ -194,14 +311,14 @@ if (mx in bx..(bx + 118) && my in by..(by + 20)) when (i) {
 7 -> { SuperVisualsClient.fpsOn = !SuperVisualsClient.fpsOn; boostFps(SuperVisualsClient.fpsOn) }
 }
 }
-if (mx in (l + 10)..(l + 250) && my in (t + 126)..(t + 146)) {
+if (mx.toInt() in (l + 12)..(l + 252) && my.toInt() in (t + 128)..(t + 148)) {
 val all = SvTheme.entries; SuperVisualsClient.theme = all[(SuperVisualsClient.theme.ordinal + 1) % all.size]
 }
 }
 return super.mouseClicked(e, dbl)
 }
 override fun mouseDragged(e: MouseButtonEvent, dx: Double, dy: Double): Boolean {
-drag?.let { it.x = e.x().toInt() - ox; it.y = e.y().toInt() - oy; return true }
+drag?.let { it.tx = e.x().toFloat() - ox; it.ty = e.y().toFloat() - oy; return true }
 return super.mouseDragged(e, dx, dy)
 }
 override fun mouseReleased(e: MouseButtonEvent): Boolean { drag = null; return super.mouseReleased(e) }
